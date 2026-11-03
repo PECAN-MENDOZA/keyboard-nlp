@@ -81,15 +81,48 @@ class CorrectionSessionResponseTest : FunSpec({
         options.size shouldBe MaxDisplayOptions
         options.first().recommended shouldBe true
     }
+
+    test("ambiguous sentence: when the AI recommends leaving it, the remaining bubble is not recommended") {
+        // Respuesta real del backend para "termino el trabajo hoy" (2-nov-2026).
+        val response = response(
+            originalText = "termino el trabajo hoy",
+            suggestionOptions = listOf(
+                CorrectionSuggestionOption("termino el trabajo hoy", recommended = true),
+                CorrectionSuggestionOption("terminó el trabajo hoy", recommended = false),
+            ),
+        )
+
+        val bubbles = response.bubbleOptions("termino el trabajo hoy")
+
+        bubbles.map { it.text } shouldBe listOf("terminó el trabajo hoy")
+        bubbles.single().recommended shouldBe false
+    }
+
+    test("bubbles keep the backend recommendation when it is a change") {
+        val response = response(
+            originalText = "tubo un perro",
+            suggestionOptions = listOf(
+                CorrectionSuggestionOption("tuvo un perro", recommended = true),
+                CorrectionSuggestionOption("tubo un perro", recommended = false),
+                CorrectionSuggestionOption("tuve un perro", recommended = false),
+            ),
+        )
+
+        val bubbles = response.bubbleOptions("tubo un perro")
+
+        bubbles.map { it.text } shouldBe listOf("tuvo un perro", "tuve un perro")
+        bubbles.map { it.recommended } shouldBe listOf(true, false)
+    }
 })
 
 private fun response(
     correctedText: String = "texto",
     suggestions: List<String> = emptyList(),
     suggestionOptions: List<CorrectionSuggestionOption> = emptyList(),
+    originalText: String = "texto",
 ) = CorrectionSessionResponse(
     sessionId = "s1",
-    originalText = "texto",
+    originalText = originalText,
     correctedText = correctedText,
     suggestions = suggestions,
     suggestionOptions = suggestionOptions,

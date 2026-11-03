@@ -117,9 +117,7 @@ fun SuggestionBubblesOverlay() {
     }
 
     // Nunca se ofrece como globo una opción idéntica al texto original, y nunca más de tres globos.
-    val options = current.response.displayOptions()
-        .filter { it.text != current.extractedText.text }
-        .take(MaxDisplayOptions)
+    val options = current.response.bubbleOptions(current.extractedText.text)
 
     LaunchedEffect(maxX, maxY) {
         offsetX = offsetX.coerceIn(0f, maxX)
@@ -171,7 +169,9 @@ fun SuggestionBubblesOverlay() {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 options.forEachIndexed { index, option ->
-                    val recommended = index == 0
+                    // La marca viene del backend: si la IA recomendaba no cambiar nada, ningún
+                    // globo dice "Recomendada".
+                    val recommended = option.recommended
                     SpeechBubble(
                         original = current.extractedText.text,
                         option = option,

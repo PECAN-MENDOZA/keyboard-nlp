@@ -308,7 +308,7 @@ class EducationalCorrectionManager(context: Context) {
             // Si mientras tanto cambió el campo o el alumno cerró, la respuesta ya no interesa.
             if (_state.value != processing) return@launch
             result.onSuccess { response ->
-                val options = response.displayOptions().filter { it.text != extractedText.text }
+                val options = response.bubbleOptions(extractedText.text)
                 if (options.isEmpty()) {
                     show(EducationalCorrectionState.Notice(EducationalMessages.AlreadyCorrect, NoticeKind.SUCCESS), NOTICE_SHORT_MS)
                     sendFeedback(response, selectedSuggestion = null, accepted = false)

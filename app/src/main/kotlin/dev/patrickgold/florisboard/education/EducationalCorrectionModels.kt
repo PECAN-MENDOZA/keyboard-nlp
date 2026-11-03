@@ -141,6 +141,17 @@ data class CorrectionSessionResponse(
                 )
             }
     }
+
+    /**
+     * Opciones que se ofrecen como globo: nunca la idéntica al texto sombreado (eso es "Dejar
+     * como está") y nunca más de tres. Cada opción conserva la marca `recommended` del backend:
+     * si la IA recomendaba dejar el texto igual (oración ambigua), la opción que queda se muestra
+     * como "Otra opción", no como "Recomendada".
+     */
+    fun bubbleOptions(originalText: String): List<CorrectionSuggestionOption> =
+        displayOptions()
+            .filter { it.text != originalText }
+            .take(MaxDisplayOptions)
 }
 
 @Serializable
