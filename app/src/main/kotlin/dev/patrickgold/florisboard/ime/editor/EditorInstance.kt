@@ -20,6 +20,7 @@ import android.content.ClipDescription
 import android.content.ContentUris
 import android.content.Context
 import android.view.KeyEvent
+import android.view.inputmethod.ExtractedTextRequest
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import dev.patrickgold.florisboard.FlorisImeService
@@ -42,12 +43,20 @@ import dev.patrickgold.florisboard.lib.ext.ExtensionComponentName
 import dev.patrickgold.florisboard.nlpManager
 import dev.patrickgold.florisboard.subtypeManager
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.florisboard.lib.android.showShortToastSync
 
 class EditorInstance(context: Context) : AbstractEditorInstance(context) {
     companion object {
         private const val SPACE = " "
+
+        /** Lo que se espera a que la app aplique Ctrl+Z / Ctrl+Shift+Z antes de mirar el texto. */
+        private const val UndoRedoSettleMs = 200L
     }
 
     private val prefs by FlorisPreferenceStore
@@ -541,7 +550,15 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
     fun performUndo(): Boolean {
         autoSpace.setInactive()
         phantomSpace.setInactive()
-        return sendDownUpKeyEvent(KeyEvent.KEYCODE_Z, meta(ctrl = true))
+        if (currentInputConnection() == null) return false
+        // Se anota cómo estaba el texto para poder rehacer aunque la app ignore Ctrl+Shift+Z (CP031).
+        afterPreviousUndoRedo {
+            val before = editorText()
+            sendDownUpKeyEvent(KeyEvent.KEYCODE_Z, meta(ctrl = true))
+            delay(UndoRedoSettleMs)
+            redoFallback.recordUndo(before?.text, editorText()?.text)
+        }
+        return true
     }
 
     /**
@@ -552,7 +569,54 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
     fun performRedo(): Boolean {
         autoSpace.setInactive()
         phantomSpace.setInactive()
-        return sendDownUpKeyEvent(KeyEvent.KEYCODE_Z, meta(ctrl = true, shift = true))
+        if (currentInputConnection() == null) return false
+        afterPreviousUndoRedo {
+            val current = editorText()
+            val step = redoFallback.pending(current?.text)
+            sendDownUpKeyEvent(KeyEvent.KEYCODE_Z, meta(ctrl = true, shift = true))
+            if (step == null || current == null) return@afterPreviousUndoRedo
+            delay(UndoRedoSettleMs)
+            val now = editorText()
+            when (now?.text) {
+                step.before -> redoFallback.redone(step) // la app rehízo sola
+                current.text -> { // la app ignoró el atajo: repone el teclado lo que quitó el deshacer
+                    replaceRange(now.startOffset, RedoFallback.patchFor(step))
+                    redoFallback.redone(step)
+                }
+                else -> redoFallback.clear()
+            }
+        }
+        return true
+    }
+
+    private val redoFallback = RedoFallback()
+    private val undoRedoScope = MainScope()
+    private var undoRedoJob: Job? = null
+
+    /** Deshacer y rehacer se atienden de uno en uno, para que cada uno vea el texto que dejó el anterior. */
+    private fun afterPreviousUndoRedo(block: suspend CoroutineScope.() -> Unit) {
+        val previous = undoRedoJob
+        undoRedoJob = undoRedoScope.launch {
+            previous?.join()
+            block()
+        }
+    }
+
+    private class EditorText(val text: String, val startOffset: Int)
+
+    private fun editorText(): EditorText? {
+        val extracted = currentInputConnection()?.getExtractedText(ExtractedTextRequest(), 0) ?: return null
+        val text = extracted.text ?: return null
+        return EditorText(text.toString(), extracted.startOffset)
+    }
+
+    private fun replaceRange(startOffset: Int, patch: RedoFallback.Patch) {
+        val ic = currentInputConnection() ?: return
+        ic.beginBatchEdit()
+        ic.finishComposingText()
+        ic.setSelection(startOffset + patch.start, startOffset + patch.end)
+        ic.commitText(patch.text, 1)
+        ic.endBatchEdit()
     }
 
     override fun reset() {
